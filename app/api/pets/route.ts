@@ -1,6 +1,6 @@
 import { asc, desc, eq, sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/db';
+import { formatDbError, getReadyDb, isDbConfigured } from '@/db';
 import { healthLogs, pets } from '@/db/schema';
 import {
   formatDisplayDate,
@@ -20,8 +20,7 @@ function formatShortDate(date: Date): string {
 }
 
 export async function GET(): Promise<NextResponse> {
-  const db = getDb();
-  if (!db) {
+  if (!isDbConfigured()) {
     return NextResponse.json(
       { error: 'Database is not configured.' },
       { status: 503 }
@@ -29,6 +28,14 @@ export async function GET(): Promise<NextResponse> {
   }
 
   try {
+    const db = await getReadyDb();
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database is not configured.' },
+        { status: 503 }
+      );
+    }
+
     const petRows = await db.select().from(pets).orderBy(asc(pets.id));
     const now = new Date();
     const startOfWindow = new Date(now);
@@ -101,15 +108,14 @@ export async function GET(): Promise<NextResponse> {
   } catch (error) {
     console.error('[api/pets] GET failed:', error);
     return NextResponse.json(
-      { error: 'Failed to load pet profiles.' },
+      { error: formatDbError('Failed to load pet profiles.', error) },
       { status: 500 }
     );
   }
 }
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const db = getDb();
-  if (!db) {
+  if (!isDbConfigured()) {
     return NextResponse.json(
       { error: 'Database is not configured.' },
       { status: 503 }
@@ -136,6 +142,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
+    const db = await getReadyDb();
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database is not configured.' },
+        { status: 503 }
+      );
+    }
+
     const existing = await db
       .select({ id: pets.id })
       .from(pets)
@@ -180,7 +194,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (error) {
     console.error('[api/pets] POST failed:', error);
     return NextResponse.json(
-      { error: 'Failed to create pet profile.' },
+      { error: formatDbError('Failed to create pet profile.', error) },
       { status: 500 }
     );
   }

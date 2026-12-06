@@ -1,6 +1,6 @@
 import { and, eq, ne, sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/db';
+import { formatDbError, getReadyDb, isDbConfigured } from '@/db';
 import { pets } from '@/db/schema';
 import { parsePetPayload, toLocalIsoDate } from '@/lib/pets';
 
@@ -10,8 +10,7 @@ export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ): Promise<NextResponse> {
-  const db = getDb();
-  if (!db) {
+  if (!isDbConfigured()) {
     return NextResponse.json(
       { error: 'Database is not configured.' },
       { status: 503 }
@@ -40,6 +39,14 @@ export async function PATCH(
     Object.keys(record).length === 1 && typeof record.deceased === 'boolean';
 
   try {
+    const db = await getReadyDb();
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database is not configured.' },
+        { status: 503 }
+      );
+    }
+
     const [existingPet] = await db
       .select()
       .from(pets)
@@ -145,7 +152,7 @@ export async function PATCH(
   } catch (error) {
     console.error('[api/pets/[id]] PATCH failed:', error);
     return NextResponse.json(
-      { error: 'Failed to update pet profile.' },
+      { error: formatDbError('Failed to update pet profile.', error) },
       { status: 500 }
     );
   }

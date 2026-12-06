@@ -1,6 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
-import { getDb } from '@/db';
+import { formatDbError, getReadyDb, isDbConfigured } from '@/db';
 import { healthLogs, LOG_TYPES, pets, type HealthLogType } from '@/db/schema';
 import { toLocalIsoDate } from '@/lib/pets';
 
@@ -9,8 +9,7 @@ export const runtime = 'nodejs';
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
-  const db = getDb();
-  if (!db) {
+  if (!isDbConfigured()) {
     return NextResponse.json(
       { error: 'Database is not configured.' },
       { status: 503 }
@@ -62,6 +61,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   }
 
   try {
+    const db = await getReadyDb();
+    if (!db) {
+      return NextResponse.json(
+        { error: 'Database is not configured.' },
+        { status: 503 }
+      );
+    }
+
     const [pet] = await db
       .select({ id: pets.id, deceased: pets.deceased })
       .from(pets)
@@ -121,7 +128,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   } catch (error) {
     console.error('[api/logs] POST failed:', error);
     return NextResponse.json(
-      { error: 'Failed to save health log.' },
+      { error: formatDbError('Failed to save health log.', error) },
       { status: 500 }
     );
   }
