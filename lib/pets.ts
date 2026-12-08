@@ -157,3 +157,148 @@ export function parsePetPayload(body: unknown): PetFormPayload | null {
       typeof record.deceased === 'boolean' ? record.deceased : undefined,
   };
 }
+
+function toNullableString(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeFlag(value: unknown): LabParameter['flag'] {
+  if (typeof value !== 'string') return null;
+  const lower = value.trim().toLowerCase();
+  if (lower === 'high' || lower === 'h') return 'High';
+  if (lower === 'low' || lower === 'l') return 'Low';
+  if (lower === 'abnormal') return 'Abnormal';
+  if (lower === 'normal' || lower === 'n') return 'Normal';
+  return null;
+}
+
+function normalizeFindingStatus(value: unknown): LabFinding['status'] {
+  if (typeof value !== 'string') return null;
+  const lower = value.trim().toLowerCase();
+  if (lower === 'abnormal') return 'Abnormal';
+  if (lower === 'normal') return 'Normal';
+  return null;
+}
+
+export function sanitizeLabParameterList(value: unknown): LabParameter[] {
+  if (!Array.isArray(value)) return [];
+  const items: LabParameter[] = [];
+
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      continue;
+    }
+    const rec = entry as Record<string, unknown>;
+    const name = toNullableString(rec.name);
+    const val =
+      typeof rec.value === 'number' && Number.isFinite(rec.value)
+        ? String(rec.value)
+        : toNullableString(rec.value);
+    if (!name || !val) continue;
+
+    items.push({
+      name,
+      value: val,
+      flag: normalizeFlag(rec.flag),
+      referenceRange: toNullableString(rec.referenceRange),
+    });
+  }
+
+  return items;
+}
+
+export function sanitizeLabFindingList(value: unknown): LabFinding[] {
+  if (!Array.isArray(value)) return [];
+  const items: LabFinding[] = [];
+
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      continue;
+    }
+    const rec = entry as Record<string, unknown>;
+    const section = toNullableString(rec.section);
+    const detail = toNullableString(rec.detail);
+    if (!section || !detail) continue;
+
+    items.push({
+      section,
+      detail,
+      status: normalizeFindingStatus(rec.status),
+    });
+  }
+
+  return items;
+}
+
+export function sanitizeLabResult(
+  raw: unknown
+): { kind: 'not_lab' } | { kind: 'ok'; data: ParsedLabResult } | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return null;
+  }
+
+  const record = raw as Record<string, unknown>;
+  if (record.isLabReport === false) {
+    return { kind: 'not_lab' };
+  }
+
+  const parameters = sanitizeLabParameterList(record.Parameters);
+  const findings = sanitizeLabFindingList(record.Findings);
+  const impression = toNullableString(record.Impression);
+
+  if (
+    record.isLabReport !== true &&
+    parameters.length === 0 &&
+    findings.length === 0 &&
+    !impression
+  ) {
+    return { kind: 'not_lab' };
+  }
+
+  const rawAbnormal = sanitizeLabParameterList(record.AbnormalValues);
+  const derivedFromParams = parameters.filter(
+    (p) => p.flag === 'High' || p.flag === 'Low' || p.flag === 'Abnormal'
+  );
+  const derivedFromFindings: LabParameter[] = findings
+    .filter((f) => f.status === 'Abnormal')
+    .map((f) => ({
+      name: f.section,
+      value: f.detail,
+      flag: 'Abnormal',
+      referenceRange: null,
+    }));
+
+  const abnormalValues =
+    rawAbnormal.length > 0
+      ? rawAbnormal
+      : [...derivedFromParams, ...derivedFromFindings];
+
+  const fallbackSummary =
+    abnormalValues.length > 0
+      ? `Flagged findings: ${abnormalValues
+          .map((item) => `${item.name} (${item.flag ?? 'Abnormal'})`)
+          .join(', ')}.`
+      : impression
+        ? impression
+        : parameters.length > 0
+          ? `Extracted ${parameters.length} parameters; all within normal range.`
+          : findings.length > 0
+            ? `Extracted ${findings.length} diagnostic findings; no abnormalities flagged.`
+            : 'Diagnostic report extracted.';
+
+  return {
+    kind: 'ok',
+    data: {
+      isLabReport: true,
+      Date: toNullableString(record.Date),
+      ReportType: toNullableString(record.ReportType),
+      Summary: toNullableString(record.Summary) ?? fallbackSummary,
+      AbnormalValues: abnormalValues,
+      Parameters: parameters,
+      Findings: findings,
+      Impression: impression,
+    },
+  };
+}

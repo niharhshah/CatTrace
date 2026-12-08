@@ -2,6 +2,7 @@ import { and, eq, ne, sql } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { formatDbError, getReadyDb, isDbConfigured } from '@/db';
 import { pets } from '@/db/schema';
+import { attachDeviceCookie, resolveDeviceId } from '@/lib/device';
 import { parsePetPayload, toLocalIsoDate } from '@/lib/pets';
 
 export const runtime = 'nodejs';
@@ -38,6 +39,8 @@ export async function PATCH(
   const isDeceasedOnly =
     Object.keys(record).length === 1 && typeof record.deceased === 'boolean';
 
+  const { deviceId, isNew } = resolveDeviceId(req);
+
   try {
     const db = await getReadyDb();
     if (!db) {
@@ -50,7 +53,7 @@ export async function PATCH(
     const [existingPet] = await db
       .select()
       .from(pets)
-      .where(eq(pets.id, petId))
+      .where(and(eq(pets.id, petId), eq(pets.deviceId, deviceId)))
       .limit(1);
 
     if (!existingPet) {
@@ -68,10 +71,10 @@ export async function PATCH(
       const [updated] = await db
         .update(pets)
         .set({ deceased: Boolean(record.deceased) })
-        .where(eq(pets.id, petId))
+        .where(and(eq(pets.id, petId), eq(pets.deviceId, deviceId)))
         .returning();
 
-      return NextResponse.json(
+      const res = NextResponse.json(
         {
           pet: {
             id: String(updated.id),
@@ -86,6 +89,7 @@ export async function PATCH(
         },
         { status: 200 }
       );
+      return isNew ? attachDeviceCookie(res, deviceId) : res;
     }
 
     const parsed = parsePetPayload(body);
@@ -108,6 +112,7 @@ export async function PATCH(
       .from(pets)
       .where(
         and(
+          eq(pets.deviceId, deviceId),
           ne(pets.id, petId),
           sql`lower(trim(${pets.name})) = lower(${parsed.name})`
         )
@@ -131,10 +136,10 @@ export async function PATCH(
         neutered: parsed.neutered,
         ...(parsed.deceased !== undefined ? { deceased: parsed.deceased } : {}),
       })
-      .where(eq(pets.id, petId))
+      .where(and(eq(pets.id, petId), eq(pets.deviceId, deviceId)))
       .returning();
 
-    return NextResponse.json(
+    const res = NextResponse.json(
       {
         pet: {
           id: String(updated.id),
@@ -149,6 +154,7 @@ export async function PATCH(
       },
       { status: 200 }
     );
+    return isNew ? attachDeviceCookie(res, deviceId) : res;
   } catch (error) {
     console.error('[api/pets/[id]] PATCH failed:', error);
     return NextResponse.json(

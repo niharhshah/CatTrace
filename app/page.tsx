@@ -275,11 +275,13 @@ export default function MobileDashboardPage() {
         const res = await fetch('/api/pets');
         if (!res.ok) return;
         const data = (await res.json()) as { pets?: Partial<PetProfile>[] };
-        if (active && Array.isArray(data.pets) && data.pets.length > 0) {
+        if (active && Array.isArray(data.pets)) {
           const normalized = data.pets.map(normalizePetProfile);
           setPets(normalized);
           setSelectedPetId((prev) =>
-            normalized.some((p) => p.id === prev) ? prev : normalized[0].id
+            normalized.some((p) => p.id === prev)
+              ? prev
+              : (normalized[0]?.id ?? '')
           );
         }
       } catch {
@@ -563,11 +565,20 @@ export default function MobileDashboardPage() {
     isoDate: string;
   }) {
     try {
-      await fetch('/api/logs', {
+      const res = await fetch('/api/logs', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
+      if (!res.ok && res.status !== 503) {
+        const errBody = (await res.json().catch(() => null)) as {
+          error?: string;
+        } | null;
+        setUploadNotice({
+          text: errBody?.error ?? 'Failed to sync health log to server.',
+          tone: 'error',
+        });
+      }
     } catch {
       // Local state still reflects the entry if offline or DB is unconfigured.
     }
@@ -852,13 +863,35 @@ export default function MobileDashboardPage() {
         );
       }
 
-      const storedReport: StoredLabReport = {
+      let storedReport: StoredLabReport = {
         ...body,
         id: generateClientId(),
         petId: targetPetId,
         fileName: file.name,
         uploadedAt: todayIso,
       };
+
+      const saveResponse = await fetch('/api/lab-reports', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          petId: targetPetId,
+          fileName: file.name,
+          uploadedAt: todayIso,
+          report: body,
+        }),
+      });
+
+      if (saveResponse.status !== 503) {
+        const saveBody = (await saveResponse.json()) as {
+          report?: StoredLabReport;
+          error?: string;
+        };
+        if (!saveResponse.ok || !saveBody.report) {
+          throw new Error(saveBody.error ?? 'Failed to save lab report.');
+        }
+        storedReport = saveBody.report;
+      }
 
       setPets((prev) =>
         prev.map((pet) =>

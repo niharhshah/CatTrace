@@ -2,6 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { NextRequest, NextResponse } from 'next/server';
 import { formatDbError, getReadyDb, isDbConfigured } from '@/db';
 import { healthLogs, LOG_TYPES, pets, type HealthLogType } from '@/db/schema';
+import { attachDeviceCookie, resolveDeviceId } from '@/lib/device';
 import { toLocalIsoDate } from '@/lib/pets';
 
 export const runtime = 'nodejs';
@@ -60,6 +61,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  const { deviceId, isNew } = resolveDeviceId(req);
+
   try {
     const db = await getReadyDb();
     if (!db) {
@@ -72,7 +75,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     const [pet] = await db
       .select({ id: pets.id, deceased: pets.deceased })
       .from(pets)
-      .where(eq(pets.id, petId))
+      .where(and(eq(pets.id, petId), eq(pets.deviceId, deviceId)))
       .limit(1);
 
     if (!pet) {
@@ -124,7 +127,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       })
       .returning();
 
-    return NextResponse.json({ id: String(created.id) }, { status: 201 });
+    const res = NextResponse.json({ id: String(created.id) }, { status: 201 });
+    return isNew ? attachDeviceCookie(res, deviceId) : res;
   } catch (error) {
     console.error('[api/logs] POST failed:', error);
     return NextResponse.json(
