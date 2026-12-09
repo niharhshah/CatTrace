@@ -1475,7 +1475,7 @@ export default function MobileDashboardPage() {
                               </div>
                             )}
 
-                            <p className="line-clamp-2 text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
+                            <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
                               {report.Summary}
                             </p>
                             <span className="text-[11px] font-medium text-zinc-500">
@@ -1634,7 +1634,7 @@ export default function MobileDashboardPage() {
                       </div>
                     )}
 
-                    <p className="line-clamp-2 text-xs text-zinc-700 dark:text-zinc-300">
+                    <p className="text-xs leading-relaxed text-zinc-700 dark:text-zinc-300">
                       {latestLab.Summary}
                     </p>
 
